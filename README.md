@@ -36,7 +36,7 @@ pnpm typecheck
 ## Settings
 
 - **Gemini API key**: Stored encrypted in local browser storage. Shown only as its last 4 characters after saving.
-- **Gemini model**: Defaults to `gemini-flash-latest`. Editable if you want to point to another Gemini model.
+- **Gemini model**: Defaults to `gemini-flash-lite-latest`, which is fast and handles voice notes well. Use `gemini-flash-latest` for harder audio. If the model is overloaded, the extension retries and then tries the other one.
 - **Also translate to**: Optional target language (for example, `English`). Leave blank to output only the original transcript. When set, output includes the transcript, a `---` line, and the translation.
 - **Output mode**: Choose between **Transcript only** and **Transcript + summary**.
 

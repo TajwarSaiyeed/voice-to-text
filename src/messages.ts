@@ -18,7 +18,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  model: 'gemini-flash-latest',
+  model: 'gemini-flash-lite-latest',
   translateTo: '',
   mode: 'transcript',
 };

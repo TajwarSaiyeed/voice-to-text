@@ -17,16 +17,16 @@ function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
 }
 
-function buildPrompt({ translateTo, mode }: Pick<Settings, 'translateTo' | 'mode'>): string {
+// Naming the scripts matters: with a vaguer prompt, gemini-3.5-flash-lite returned
+// Bangla speech in Latin letters in about one run out of four.
+function buildSystemInstruction({ translateTo, mode }: Pick<Settings, 'translateTo' | 'mode'>): string {
   const lines = [
-    'Transcribe this audio verbatim.',
-    'Rules:',
-    '- Automatically detect all spoken language(s).',
-    '- Write the transcript in the exact original language(s) and native script. Do not transliterate or romanize.',
-    '- Preserve code-switching and mixed languages exactly as spoken.',
-    '- Do not translate the transcript itself.',
-    '- Output only the transcript text with no preamble, speaker labels, or extra commentary unless requested below.',
-    '- If the audio contains no intelligible speech, output: [No speech detected].',
+    'You are a speech-to-text transcriber. Write down exactly what is said in the audio.',
+    '- Detect the spoken language(s) yourself.',
+    '- Write each language in its own native writing system, the way native speakers write it: Bengali script for Bangla (বাংলা), Devanagari for Hindi, Arabic script for Arabic and Urdu, Cyrillic for Russian, and so on.',
+    '- Never romanize or transliterate into Latin letters. Use Latin letters only for languages normally written in Latin script, or for words actually spoken in such a language (for example English words inside Bangla speech).',
+    '- Never translate the transcript.',
+    '- Output only the transcript, with no preamble or labels. If there is no speech, output [No speech detected].',
   ];
 
   const targetLanguage = translateTo.trim();
@@ -88,11 +88,12 @@ function formatApiError(status: number, apiMsg: string): string {
   return apiMsg ? `Gemini API error (${status}): ${apiMsg}` : `Gemini API error (${status}).`;
 }
 
-const FALLBACK_MODEL = 'gemini-flash-lite-latest';
+const LITE_MODEL = 'gemini-flash-lite-latest';
+const FULL_MODEL = 'gemini-flash-latest';
 const RETRY_DELAYS_MS = [1000, 3000];
 
 // 503 means the model is overloaded on Google's side and 429 can be a per-model free
-// tier limit, so retry briefly and then try a lighter model before giving up.
+// tier limit, so retry briefly and then try another model before giving up.
 function isTransient(status: number): boolean {
   return status === 429 || status === 500 || status === 503;
 }
@@ -128,9 +129,10 @@ async function generateWithFallback(
     await delay(ms);
     response = await generate(apiKey, model, body);
   }
-  if (isTransient(response.status) && model !== FALLBACK_MODEL) {
-    report(`${model} is busy, trying ${FALLBACK_MODEL}...`);
-    return generate(apiKey, FALLBACK_MODEL, body);
+  if (isTransient(response.status)) {
+    const fallback = model === LITE_MODEL ? FULL_MODEL : LITE_MODEL;
+    report(`${model} is busy, trying ${fallback}...`);
+    return generate(apiKey, fallback, body);
   }
   return response;
 }
@@ -164,14 +166,14 @@ async function transcribeAudio(
   }
 
   const settings = await getSettings();
-  const prompt = buildPrompt(settings);
 
   const body = JSON.stringify({
+    systemInstruction: { parts: [{ text: buildSystemInstruction(settings) }] },
     contents: [
       {
         parts: [
           { inline_data: { mime_type: normalizeMimeType(mimeType), data: audioBase64 } },
-          { text: prompt },
+          { text: 'Transcribe this audio.' },
         ],
       },
     ],
