@@ -79,7 +79,44 @@ function formatApiError(status: number, apiMsg: string): string {
   if (status === 429) {
     return 'Gemini API quota or rate limit exceeded. Wait a moment or check your quota in Google AI Studio.';
   }
+  if (status === 503) {
+    return 'Gemini is overloaded right now. Try again in a minute, or pick another model in settings.';
+  }
   return apiMsg ? `Gemini API error (${status}): ${apiMsg}` : `Gemini API error (${status}).`;
+}
+
+const FALLBACK_MODEL = 'gemini-flash-lite-latest';
+const RETRY_DELAYS_MS = [1000, 3000];
+
+// 503 means the model is overloaded on Google's side and 429 can be a per-model free
+// tier limit, so retry briefly and then try a lighter model before giving up.
+function isTransient(status: number): boolean {
+  return status === 429 || status === 500 || status === 503;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function generate(apiKey: string, model: string, body: string): Promise<Response> {
+  return fetch(`${GEMINI_BASE_URL}/models/${encodeURIComponent(model)}:generateContent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+    body,
+  });
+}
+
+async function generateWithFallback(apiKey: string, model: string, body: string): Promise<Response> {
+  let response = await generate(apiKey, model, body);
+  for (const ms of RETRY_DELAYS_MS) {
+    if (!isTransient(response.status)) return response;
+    await delay(ms);
+    response = await generate(apiKey, model, body);
+  }
+  if (isTransient(response.status) && model !== FALLBACK_MODEL) {
+    return generate(apiKey, FALLBACK_MODEL, body);
+  }
+  return response;
 }
 
 async function transcribeAudio({
@@ -116,35 +153,20 @@ async function transcribeAudio({
   const settings = await getSettings();
   const prompt = buildPrompt(settings);
 
+  const body = JSON.stringify({
+    contents: [
+      {
+        parts: [
+          { inline_data: { mime_type: normalizeMimeType(mimeType), data: audioBase64 } },
+          { text: prompt },
+        ],
+      },
+    ],
+  });
+
   let response: Response;
   try {
-    response = await fetch(
-      `${GEMINI_BASE_URL}/models/${encodeURIComponent(settings.model)}:generateContent`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                {
-                  inline_data: {
-                    mime_type: normalizeMimeType(mimeType),
-                    data: audioBase64,
-                  },
-                },
-                {
-                  text: prompt,
-                },
-              ],
-            },
-          ],
-        }),
-      }
-    );
+    response = await generateWithFallback(apiKey, settings.model, body);
   } catch (err: unknown) {
     console.error('Network error calling Gemini:', err);
     return {
