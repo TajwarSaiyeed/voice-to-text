@@ -1,6 +1,6 @@
 import { bytesToBase64 } from './base64';
 import { getElement } from './dom';
-import { STORAGE_KEYS, isStoredApiKey, sendToBackground } from './messages';
+import { STORAGE_KEYS, isStoredApiKey, transcribeInBackground } from './messages';
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
@@ -145,10 +145,8 @@ transcribeBtn.addEventListener('click', async () => {
     const buffer = await selectedFile.arrayBuffer();
     const audioBase64 = bytesToBase64(new Uint8Array(buffer));
 
-    const response = await sendToBackground({
-      type: 'TRANSCRIBE_AUDIO',
-      audioBase64,
-      mimeType: selectedMimeType,
+    const response = await transcribeInBackground(audioBase64, selectedMimeType, (status) => {
+      statusEl.textContent = status;
     });
 
     statusEl.hidden = true;

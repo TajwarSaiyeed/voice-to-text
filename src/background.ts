@@ -1,8 +1,11 @@
 import { getDecryptedApiKey } from './crypto';
 import {
+  TRANSCRIBE_PORT,
   getSettings,
   isRecord,
   isRuntimeMessage,
+  isTranscribeRequest,
+  type TranscribePortMessage,
   type Settings,
   type SimpleResponse,
   type TranscribeResponse,
@@ -98,34 +101,44 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const REQUEST_TIMEOUT_MS = 60_000;
+
+type Report = (status: string) => void;
+
 function generate(apiKey: string, model: string, body: string): Promise<Response> {
   return fetch(`${GEMINI_BASE_URL}/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body,
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 }
 
-async function generateWithFallback(apiKey: string, model: string, body: string): Promise<Response> {
+async function generateWithFallback(
+  apiKey: string,
+  model: string,
+  body: string,
+  report: Report
+): Promise<Response> {
+  report(`Sending to ${model}...`);
   let response = await generate(apiKey, model, body);
-  for (const ms of RETRY_DELAYS_MS) {
+  for (const [i, ms] of RETRY_DELAYS_MS.entries()) {
     if (!isTransient(response.status)) return response;
+    report(`${model} is busy, retrying (${i + 1}/${RETRY_DELAYS_MS.length})...`);
     await delay(ms);
     response = await generate(apiKey, model, body);
   }
   if (isTransient(response.status) && model !== FALLBACK_MODEL) {
+    report(`${model} is busy, trying ${FALLBACK_MODEL}...`);
     return generate(apiKey, FALLBACK_MODEL, body);
   }
   return response;
 }
 
-async function transcribeAudio({
-  audioBase64,
-  mimeType,
-}: {
-  audioBase64: string;
-  mimeType: string;
-}): Promise<TranscribeResponse> {
+async function transcribeAudio(
+  { audioBase64, mimeType }: { audioBase64: string; mimeType: string },
+  report: Report
+): Promise<TranscribeResponse> {
   if (!audioBase64) {
     return { ok: false, error: 'No audio data received.' };
   }
@@ -166,8 +179,11 @@ async function transcribeAudio({
 
   let response: Response;
   try {
-    response = await generateWithFallback(apiKey, settings.model, body);
+    response = await generateWithFallback(apiKey, settings.model, body, report);
   } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === 'TimeoutError') {
+      return { ok: false, error: 'Gemini did not answer within 60 seconds. Try again.' };
+    }
     console.error('Network error calling Gemini:', err);
     return {
       ok: false,
@@ -272,9 +288,6 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
   (async () => {
     try {
       switch (message.type) {
-        case 'TRANSCRIBE_AUDIO':
-          sendResponse(await transcribeAudio(message));
-          break;
         case 'TEST_API_KEY':
           sendResponse(await testApiKey(message.apiKey));
           break;
@@ -290,4 +303,26 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
   })();
 
   return true;
+});
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== TRANSCRIBE_PORT || port.sender?.id !== chrome.runtime.id) return;
+
+  let open = true;
+  port.onDisconnect.addListener(() => {
+    open = false;
+  });
+  const send = (msg: TranscribePortMessage): void => {
+    if (open) port.postMessage(msg);
+  };
+
+  port.onMessage.addListener((message: unknown) => {
+    if (!isTranscribeRequest(message)) return;
+    void transcribeAudio(message, (status) => send({ type: 'PROGRESS', status }))
+      .catch((err: unknown): TranscribeResponse => {
+        console.error('Transcription failed:', err);
+        return { ok: false, error: 'Unexpected extension error.' };
+      })
+      .then((result) => send({ type: 'RESULT', result }));
+  });
 });

@@ -2,6 +2,7 @@ import {
   BRIDGE_SOURCE,
   isBridgeMessage,
   sendToBackground,
+  transcribeInBackground,
   type AudioDataResult,
   type BridgeMessage,
 } from './messages';
@@ -151,14 +152,14 @@ function createResultPanel(): HTMLDivElement {
   return panel;
 }
 
-function renderLoading(panel: HTMLDivElement): void {
+function renderLoading(panel: HTMLDivElement, text: string): void {
   panel.hidden = false;
   panel.className = 'vtt-panel vtt-panel-loading';
   panel.replaceChildren();
 
   const status = document.createElement('div');
   status.className = 'vtt-status';
-  status.textContent = 'Transcribing voice note...';
+  status.textContent = text;
   panel.appendChild(status);
 }
 
@@ -267,7 +268,7 @@ async function handleTranscribeClick(
   }
 
   btn.disabled = true;
-  renderLoading(panel);
+  renderLoading(panel, 'Reading voice note...');
 
   try {
     const countBefore = await getCapturedCount();
@@ -301,11 +302,11 @@ async function handleTranscribeClick(
       return;
     }
 
-    const response = await sendToBackground({
-      type: 'TRANSCRIBE_AUDIO',
-      audioBase64: audioData.audioBase64,
-      mimeType: audioData.mimeType || 'audio/ogg',
-    });
+    const response = await transcribeInBackground(
+      audioData.audioBase64,
+      audioData.mimeType || 'audio/ogg',
+      (status) => renderLoading(panel, status)
+    );
 
     if (!response.ok) {
       renderError(panel, response.error, response.code === 'MISSING_KEY');

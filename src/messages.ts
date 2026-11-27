@@ -59,12 +59,10 @@ export type TranscribeResponse =
 export type SimpleResponse = { ok: true } | { ok: false; error: string };
 
 export type RuntimeMessage =
-  | { type: 'TRANSCRIBE_AUDIO'; audioBase64: string; mimeType: string }
   | { type: 'TEST_API_KEY'; apiKey?: string }
   | { type: 'OPEN_OPTIONS' };
 
 export interface RuntimeResponseMap {
-  TRANSCRIBE_AUDIO: TranscribeResponse;
   TEST_API_KEY: SimpleResponse;
   OPEN_OPTIONS: SimpleResponse;
 }
@@ -74,8 +72,6 @@ export type ResponseFor<M extends RuntimeMessage> = RuntimeResponseMap[M['type']
 export function isRuntimeMessage(data: unknown): data is RuntimeMessage {
   if (!isRecord(data) || typeof data.type !== 'string') return false;
   switch (data.type) {
-    case 'TRANSCRIBE_AUDIO':
-      return typeof data.audioBase64 === 'string' && typeof data.mimeType === 'string';
     case 'TEST_API_KEY':
       return data.apiKey === undefined || typeof data.apiKey === 'string';
     case 'OPEN_OPTIONS':
@@ -87,6 +83,59 @@ export function isRuntimeMessage(data: unknown): data is RuntimeMessage {
 
 export function sendToBackground<M extends RuntimeMessage>(msg: M): Promise<ResponseFor<M>> {
   return chrome.runtime.sendMessage<M, ResponseFor<M>>(msg);
+}
+
+export const TRANSCRIBE_PORT = 'transcribe';
+const KEEPALIVE_MS = 20_000;
+
+export interface TranscribeRequest {
+  type: 'TRANSCRIBE';
+  audioBase64: string;
+  mimeType: string;
+}
+
+export type TranscribePortMessage =
+  | { type: 'PROGRESS'; status: string }
+  | { type: 'RESULT'; result: TranscribeResponse };
+
+export function isTranscribeRequest(data: unknown): data is TranscribeRequest {
+  return (
+    isRecord(data) &&
+    data.type === 'TRANSCRIBE' &&
+    typeof data.audioBase64 === 'string' &&
+    typeof data.mimeType === 'string'
+  );
+}
+
+// A one-shot sendMessage lets Chrome stop the MV3 service worker while Gemini is still
+// answering. An open port with periodic pings keeps it alive and carries progress updates.
+export function transcribeInBackground(
+  audioBase64: string,
+  mimeType: string,
+  onProgress: (status: string) => void
+): Promise<TranscribeResponse> {
+  return new Promise((resolve) => {
+    const port = chrome.runtime.connect({ name: TRANSCRIBE_PORT });
+    const ping = setInterval(() => port.postMessage({ type: 'PING' }), KEEPALIVE_MS);
+
+    function finish(result: TranscribeResponse): void {
+      clearInterval(ping);
+      port.disconnect();
+      resolve(result);
+    }
+
+    port.onMessage.addListener((msg: TranscribePortMessage) => {
+      if (msg.type === 'PROGRESS') onProgress(msg.status);
+      else finish(msg.result);
+    });
+    port.onDisconnect.addListener(() => {
+      clearInterval(ping);
+      resolve({ ok: false, error: 'The extension stopped while transcribing. Try again.' });
+    });
+
+    const request: TranscribeRequest = { type: 'TRANSCRIBE', audioBase64, mimeType };
+    port.postMessage(request);
+  });
 }
 
 export const BRIDGE_SOURCE = 'vtt-whatsapp-audio-bridge';
