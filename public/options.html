@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Settings — Voice to Text for WhatsApp</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <h1>Voice to Text Settings</h1>
+      <p class="subtitle">
+        Configure your Gemini API key and transcription preferences. All settings stay in this browser.
+      </p>
+    </header>
+
+    <form id="settings-form" class="card" novalidate>
+      <section class="field-group">
+        <div class="label-row">
+          <label for="api-key">Gemini API key</label>
+          <a
+            href="https://aistudio.google.com/apikey"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="ext-link"
+          >
+            Get a key from Google AI Studio
+          </a>
+        </div>
+
+        <p id="saved-key-status" class="saved-key" hidden></p>
+
+        <div class="input-row">
+          <input
+            id="api-key"
+            type="password"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Paste your Gemini API key"
+          >
+          <button type="button" id="toggle-visibility" class="secondary-btn">Show</button>
+        </div>
+
+        <div class="key-actions">
+          <button type="button" id="test-key-btn" class="secondary-btn">Test key</button>
+          <button type="button" id="remove-key-btn" class="danger-btn" disabled>Remove key</button>
+        </div>
+        <p class="help-text">
+          Encrypted locally with AES-GCM before saving to browser storage. Never synced.
+        </p>
+      </section>
+
+      <hr class="divider">
+
+      <section class="field-group">
+        <label for="model">Gemini model</label>
+        <input
+          id="model"
+          type="text"
+          spellcheck="false"
+          placeholder="gemini-flash-latest"
+        >
+        <p class="help-text">
+          Default: <code>gemini-flash-latest</code>. You can switch to another Gemini model name if needed.
+        </p>
+      </section>
+
+      <section class="field-group">
+        <label for="translate-to">Also translate to (optional)</label>
+        <input
+          id="translate-to"
+          type="text"
+          placeholder="Leave empty to keep original language only"
+        >
+        <p class="help-text">
+          When set (for example, <code>English</code>), output shows the original transcript, a <code>---</code> divider, and the translation.
+        </p>
+      </section>
+
+      <section class="field-group">
+        <label for="mode">Output mode</label>
+        <select id="mode">
+          <option value="transcript">Transcript only</option>
+          <option value="summary">Transcript + summary</option>
+        </select>
+      </section>
+
+      <div class="form-footer">
+        <button type="submit" id="save-btn" class="primary-btn">Save</button>
+        <span id="status-msg" class="status-msg" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+  </main>
+
+  <script type="module" src="options.js"></script>
+</body>
+</html>

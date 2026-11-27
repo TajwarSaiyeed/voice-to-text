@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Voice to Text for WhatsApp</title>
+  <meta
+    name="description"
+    content="A Chrome extension that transcribes WhatsApp Web voice notes and audio files in any language using your own Gemini API key."
+  >
+  <meta property="og:title" content="Voice to Text for WhatsApp">
+  <meta
+    property="og:description"
+    content="Transcribe WhatsApp Web voice notes and audio files in any language directly from your browser using your own Gemini API key."
+  >
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://github.com/TajwarSaiyeed/voice-to-text">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a href="#" class="brand">Voice to Text</a>
+      <nav aria-label="Primary">
+        <a
+          href="https://github.com/TajwarSaiyeed/voice-to-text"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="nav-link"
+        >
+          GitHub
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <h1>Voice to Text for WhatsApp</h1>
+      <p class="lead">
+        A Chrome extension that adds a Transcribe button to WhatsApp Web voice notes and turns audio files into text in any language using your own Gemini API key.
+      </p>
+      <div class="hero-actions">
+        <a
+          href="https://github.com/TajwarSaiyeed/voice-to-text/releases/latest/download/voice-to-text.zip"
+          class="btn-primary"
+        >
+          Download extension
+        </a>
+        <a
+          href="https://github.com/TajwarSaiyeed/voice-to-text"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn-secondary"
+        >
+          View source
+        </a>
+      </div>
+
+      <figure class="mock-frame" aria-label="Example of a transcribed WhatsApp Web voice note">
+        <div class="mock-bubble">
+          <div class="mock-audio-row">
+            <span class="mock-play" aria-hidden="true">
+              <svg viewBox="0 0 16 16" width="14" height="14">
+                <path d="M4 2.5v11l9-5.5-9-5.5z" fill="currentColor"/>
+              </svg>
+            </span>
+            <div class="mock-waveform" aria-hidden="true">
+              <span style="height: 6px"></span>
+              <span style="height: 12px"></span>
+              <span style="height: 18px"></span>
+              <span style="height: 10px"></span>
+              <span style="height: 20px"></span>
+              <span style="height: 14px"></span>
+              <span style="height: 8px"></span>
+              <span style="height: 17px"></span>
+              <span style="height: 22px"></span>
+              <span style="height: 13px"></span>
+              <span style="height: 9px"></span>
+              <span style="height: 16px"></span>
+              <span style="height: 19px"></span>
+              <span style="height: 11px"></span>
+              <span style="height: 7px"></span>
+              <span style="height: 15px"></span>
+              <span style="height: 11px"></span>
+              <span style="height: 6px"></span>
+            </div>
+            <span class="mock-duration">0:14</span>
+          </div>
+
+          <div class="mock-vtt">
+            <span class="mock-transcribe-btn">Transcribe</span>
+            <div class="mock-transcript-panel">
+              <p class="mock-transcript-text" lang="bn" dir="auto">
+                আজকে বিকেল পাঁচটায় আমাদের মিটিং আছে, সবাই একটু সময়মতো জয়েন করো।
+              </p>
+              <div class="mock-panel-actions" aria-hidden="true">
+                <span>Copy</span>
+                <span>Close</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <figcaption class="mock-caption">
+          Transcripts appear directly under the voice note in the spoken language and native script.
+        </figcaption>
+      </figure>
+    </section>
+
+    <section class="section" id="how-it-works">
+      <h2>How it works</h2>
+      <ol class="steps-grid">
+        <li>
+          <h3>Click Transcribe</h3>
+          <p>
+            Every voice note on WhatsApp Web gets a Transcribe button. You can also drop any audio file into the toolbar popup.
+          </p>
+        </li>
+        <li>
+          <h3>Sent straight to Gemini</h3>
+          <p>
+            The extension captures the audio in your browser and sends it to Google's Gemini API with your own API key.
+          </p>
+        </li>
+        <li>
+          <h3>Read in any language</h3>
+          <p>
+            Gemini detects the spoken language and returns a verbatim transcript in native script, with optional translation or summary.
+          </p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="section" id="install">
+      <h2>Install</h2>
+      <ol class="install-list">
+        <li>
+          Download <a href="https://github.com/TajwarSaiyeed/voice-to-text/releases/latest/download/voice-to-text.zip">voice-to-text.zip</a> and unzip it.
+        </li>
+        <li>Open <code>chrome://extensions</code> in your browser.</li>
+        <li>Turn on <strong>Developer mode</strong> in the top right.</li>
+        <li>Click <strong>Load unpacked</strong> and select the unzipped folder.</li>
+        <li>
+          Open the extension settings, create a key in
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>,
+          and paste it in.
+        </li>
+      </ol>
+    </section>
+
+    <section class="section" id="privacy">
+      <h2>Privacy</h2>
+      <div class="privacy-box">
+        <p>
+          Audio goes from your browser to Google's Gemini API, using your own key. There is no server of ours in between.
+        </p>
+        <p>
+          Your API key is encrypted locally with AES-GCM using a non-extractable Web Crypto key stored in IndexedDB. It stays in <code>chrome.storage.local</code>, is never synced, and is never exposed to web pages. There is no tracking or analytics.
+        </p>
+      </div>
+    </section>
+
+    <section class="section" id="faq">
+      <h2>FAQ</h2>
+      <dl class="faq-list">
+        <div class="faq-item">
+          <dt>How much does it cost?</dt>
+          <dd>
+            The extension is free. API usage runs on your own Gemini key. Google AI Studio includes a free tier with rate limits, or you can use pay-as-you-go billing.
+          </dd>
+        </div>
+        <div class="faq-item">
+          <dt>Which languages are supported?</dt>
+          <dd>
+            Any language Gemini supports, including Bangla, Arabic, Hindi, Urdu, Spanish, and mixed-language speech. Transcripts stay in native script without romanization, and right-to-left text renders properly.
+          </dd>
+        </div>
+        <div class="faq-item">
+          <dt>Which browsers work?</dt>
+          <dd>
+            Chrome, Edge, Brave, Arc, and other desktop Chromium browsers that support Manifest V3 extensions.
+          </dd>
+        </div>
+      </dl>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <span>MIT License &middot; Tajwar Saiyeed</span>
+      <a
+        href="https://github.com/TajwarSaiyeed/voice-to-text"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        github.com/TajwarSaiyeed/voice-to-text
+      </a>
+    </div>
+  </footer>
+</body>
+</html>

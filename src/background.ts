@@ -1,0 +1,271 @@
+import { getDecryptedApiKey } from './crypto';
+import {
+  getSettings,
+  isRecord,
+  isRuntimeMessage,
+  type Settings,
+  type SimpleResponse,
+  type TranscribeResponse,
+} from './messages';
+
+const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
+
+function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
+function buildPrompt({ translateTo, mode }: Pick<Settings, 'translateTo' | 'mode'>): string {
+  const lines = [
+    'Transcribe this audio verbatim.',
+    'Rules:',
+    '- Automatically detect all spoken language(s).',
+    '- Write the transcript in the exact original language(s) and native script. Do not transliterate or romanize.',
+    '- Preserve code-switching and mixed languages exactly as spoken.',
+    '- Do not translate the transcript itself.',
+    '- Output only the transcript text with no preamble, speaker labels, or extra commentary unless requested below.',
+    '- If the audio contains no intelligible speech, output: [No speech detected].',
+  ];
+
+  const targetLanguage = translateTo.trim();
+  if (targetLanguage) {
+    lines.push(
+      `After the transcript, output a single line containing only \`---\`, followed by a faithful translation of the transcript into ${targetLanguage}.`
+    );
+  }
+
+  if (mode === 'summary') {
+    const summaryLang = targetLanguage || 'the primary language of the audio';
+    lines.push(
+      `At the very end, add a blank line followed by \`Summary:\` and a concise 1 to 3 sentence summary in ${summaryLang}.`
+    );
+  }
+
+  return lines.join('\n');
+}
+
+function normalizeMimeType(mimeType: string): string {
+  const base = (mimeType.split(';')[0] ?? '').trim().toLowerCase();
+  return base || 'audio/ogg';
+}
+
+async function parseErrorMessage(response: Response): Promise<string> {
+  try {
+    const json: unknown = await response.json();
+    if (isRecord(json) && isRecord(json.error) && typeof json.error.message === 'string') {
+      return json.error.message;
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function formatApiError(status: number, apiMsg: string): string {
+  if (status === 400 || status === 403) {
+    const lower = apiMsg.toLowerCase();
+    if (
+      status === 403 ||
+      lower.includes('api key') ||
+      lower.includes('permission') ||
+      lower.includes('unregistered')
+    ) {
+      return 'Invalid or unauthorized Gemini API key. Check your key in extension settings.';
+    }
+    return apiMsg ? `Request error (${status}): ${apiMsg}` : `Invalid request (${status}).`;
+  }
+  if (status === 404) {
+    return 'Gemini model not found. Check the model name in extension settings.';
+  }
+  if (status === 429) {
+    return 'Gemini API quota or rate limit exceeded. Wait a moment or check your quota in Google AI Studio.';
+  }
+  return apiMsg ? `Gemini API error (${status}): ${apiMsg}` : `Gemini API error (${status}).`;
+}
+
+async function transcribeAudio({
+  audioBase64,
+  mimeType,
+}: {
+  audioBase64: string;
+  mimeType: string;
+}): Promise<TranscribeResponse> {
+  if (!audioBase64) {
+    return { ok: false, error: 'No audio data received.' };
+  }
+
+  let apiKey: string | null;
+  try {
+    apiKey = await getDecryptedApiKey();
+  } catch (err: unknown) {
+    console.error('Failed to decrypt API key:', err);
+    return {
+      ok: false,
+      error: errorMessage(err, 'Could not decrypt saved API key.'),
+      code: 'MISSING_KEY',
+    };
+  }
+
+  if (!apiKey) {
+    return {
+      ok: false,
+      error: 'No Gemini API key saved. Open extension settings to add your key.',
+      code: 'MISSING_KEY',
+    };
+  }
+
+  const settings = await getSettings();
+  const prompt = buildPrompt(settings);
+
+  let response: Response;
+  try {
+    response = await fetch(
+      `${GEMINI_BASE_URL}/models/${encodeURIComponent(settings.model)}:generateContent`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  inline_data: {
+                    mime_type: normalizeMimeType(mimeType),
+                    data: audioBase64,
+                  },
+                },
+                {
+                  text: prompt,
+                },
+              ],
+            },
+          ],
+        }),
+      }
+    );
+  } catch (err: unknown) {
+    console.error('Network error calling Gemini:', err);
+    return {
+      ok: false,
+      error: 'Network error contacting Gemini API. Check your internet connection.',
+    };
+  }
+
+  if (!response.ok) {
+    const apiMsg = await parseErrorMessage(response);
+    return { ok: false, error: formatApiError(response.status, apiMsg) };
+  }
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    return { ok: false, error: 'Received an invalid response from Gemini API.' };
+  }
+
+  if (!isRecord(data)) {
+    return { ok: false, error: 'Received an invalid response from Gemini API.' };
+  }
+
+  const blockReason =
+    isRecord(data.promptFeedback) && typeof data.promptFeedback.blockReason === 'string'
+      ? data.promptFeedback.blockReason
+      : '';
+  if (blockReason) {
+    return {
+      ok: false,
+      error: `Transcription was blocked by Gemini safety filters (${blockReason}).`,
+    };
+  }
+
+  const candidates = Array.isArray(data.candidates) ? data.candidates : [];
+  const candidate = candidates[0];
+  if (!isRecord(candidate)) {
+    return { ok: false, error: 'Gemini returned an empty response.' };
+  }
+
+  const parts =
+    isRecord(candidate.content) && Array.isArray(candidate.content.parts)
+      ? candidate.content.parts
+      : [];
+  const text = parts
+    .map((part) => (isRecord(part) && typeof part.text === 'string' ? part.text : ''))
+    .join('')
+    .trim();
+
+  if (!text) {
+    const finishReason =
+      typeof candidate.finishReason === 'string' ? candidate.finishReason : '';
+    if (finishReason && finishReason !== 'STOP') {
+      return { ok: false, error: `Transcription stopped without output (${finishReason}).` };
+    }
+    return { ok: false, error: 'Gemini returned an empty transcript.' };
+  }
+
+  return { ok: true, text };
+}
+
+async function testApiKey(providedKey?: string): Promise<SimpleResponse> {
+  let apiKey = providedKey?.trim() ?? '';
+  if (!apiKey) {
+    try {
+      apiKey = (await getDecryptedApiKey()) ?? '';
+    } catch (err: unknown) {
+      return { ok: false, error: errorMessage(err, 'Could not decrypt saved API key.') };
+    }
+  }
+
+  if (!apiKey) {
+    return { ok: false, error: 'Enter an API key or save one first.' };
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${GEMINI_BASE_URL}/models`, {
+      method: 'GET',
+      headers: {
+        'x-goog-api-key': apiKey,
+      },
+    });
+  } catch (err: unknown) {
+    console.error('Network error testing Gemini API key:', err);
+    return { ok: false, error: 'Network error contacting Gemini API.' };
+  }
+
+  if (!response.ok) {
+    const apiMsg = await parseErrorMessage(response);
+    return { ok: false, error: formatApiError(response.status, apiMsg) };
+  }
+
+  return { ok: true };
+}
+
+chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+  if (sender.id !== chrome.runtime.id || !isRuntimeMessage(message)) {
+    return false;
+  }
+
+  (async () => {
+    try {
+      switch (message.type) {
+        case 'TRANSCRIBE_AUDIO':
+          sendResponse(await transcribeAudio(message));
+          break;
+        case 'TEST_API_KEY':
+          sendResponse(await testApiKey(message.apiKey));
+          break;
+        case 'OPEN_OPTIONS':
+          await chrome.runtime.openOptionsPage();
+          sendResponse({ ok: true });
+          break;
+      }
+    } catch (err: unknown) {
+      console.error('Unhandled background message error:', err);
+      sendResponse({ ok: false, error: 'Unexpected extension error.' });
+    }
+  })();
+
+  return true;
+});

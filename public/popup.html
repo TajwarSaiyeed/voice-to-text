@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Voice to Text</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="popup">
+    <header class="header">
+      <h1 class="title">Voice to Text</h1>
+      <button type="button" id="settings-btn" class="link-btn">Settings</button>
+    </header>
+
+    <div id="missing-key-banner" class="banner" hidden>
+      <span>Add your Gemini API key to start transcribing.</span>
+      <button type="button" id="add-key-btn" class="banner-btn">Open settings</button>
+    </div>
+
+    <section class="upload-section">
+      <label id="dropzone" class="dropzone" for="file-input">
+        <input
+          id="file-input"
+          type="file"
+          accept="audio/*,.ogg,.opus,.mp3,.m4a,.wav,.webm,.aac,.flac"
+          class="sr-only"
+        >
+        <span class="dropzone-primary">Choose or drop an audio file</span>
+        <span class="dropzone-hint">OGG, Opus, MP3, M4A, WAV, WebM (max 20 MB)</span>
+      </label>
+
+      <div id="file-info" class="file-info" hidden>
+        <span id="file-name" class="file-name"></span>
+        <span id="file-size" class="file-size"></span>
+      </div>
+
+      <button type="button" id="transcribe-btn" class="primary-btn" disabled>
+        Transcribe
+      </button>
+    </section>
+
+    <div id="status" class="status" role="status" hidden></div>
+    <div id="error" class="error" role="alert" hidden></div>
+
+    <section id="result-section" class="result-section" hidden>
+      <div class="result-header">
+        <span class="result-label">Transcript</span>
+        <button type="button" id="copy-btn" class="secondary-btn">Copy</button>
+      </div>
+      <div id="result-text" class="result-text" dir="auto"></div>
+    </section>
+  </main>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
