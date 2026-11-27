@@ -102,15 +102,9 @@ export type BridgeMessage =
       type: 'GET_AUDIO';
       requestId: string;
       afterCount: number;
-      fallbackUrl: string;
     }
-  | {
-      source: typeof BRIDGE_SOURCE;
-      type: 'AUDIO_CAPTURED';
-      count: number;
-      url: string;
-      mimeType: string;
-    }
+  | { source: typeof BRIDGE_SOURCE; type: 'PAUSE_PLAYBACK'; afterCount: number }
+  | { source: typeof BRIDGE_SOURCE; type: 'AUDIO_CAPTURED'; count: number }
   | { source: typeof BRIDGE_SOURCE; type: 'COUNT'; requestId: string; count: number }
   | {
       source: typeof BRIDGE_SOURCE;
@@ -138,15 +132,12 @@ export function isBridgeMessage(data: unknown): data is BridgeMessage {
     case 'GET_AUDIO':
       return (
         typeof data.requestId === 'string' &&
-        typeof data.afterCount === 'number' &&
-        typeof data.fallbackUrl === 'string'
+        typeof data.afterCount === 'number'
       );
+    case 'PAUSE_PLAYBACK':
+      return typeof data.afterCount === 'number';
     case 'AUDIO_CAPTURED':
-      return (
-        typeof data.count === 'number' &&
-        typeof data.url === 'string' &&
-        typeof data.mimeType === 'string'
-      );
+      return typeof data.count === 'number';
     case 'COUNT':
       return typeof data.requestId === 'string' && typeof data.count === 'number';
     case 'AUDIO_DATA':

@@ -20,11 +20,6 @@ const VOICE_NOTE_PLAY_SELECTORS = [
 const MAX_AUDIO_BYTES = 20 * 1024 * 1024;
 const CAPTURE_TIMEOUT_MS = 8000;
 
-type CaptureResult =
-  | { captured: false }
-  | { captured: true; fallbackUrl: string }
-  | { captured: true; prefetched: AudioDataResult };
-
 const transcriptCache = new Map<string, string>();
 let nextRequestId = 1;
 let scanScheduled = false;
@@ -61,7 +56,7 @@ function getCapturedCount(): Promise<number> {
   });
 }
 
-function requestAudioData(afterCount: number, fallbackUrl = ''): Promise<AudioDataResult> {
+function requestAudioData(afterCount: number): Promise<AudioDataResult> {
   return new Promise((resolve) => {
     const requestId = makeRequestId();
     const timer = setTimeout(() => {
@@ -85,88 +80,28 @@ function requestAudioData(afterCount: number, fallbackUrl = ''): Promise<AudioDa
       type: 'GET_AUDIO',
       requestId,
       afterCount,
-      fallbackUrl,
     });
   });
 }
 
-function findPlayingBlobUrl(): string {
-  for (const audio of document.querySelectorAll('audio')) {
-    if (!audio.paused && audio.src.startsWith('blob:')) {
-      return audio.src;
-    }
-  }
-  return '';
-}
-
-function waitForCapturedAudio(countBefore: number, playBtn: HTMLElement): Promise<CaptureResult> {
+function waitForPlayback(countBefore: number, playBtn: HTMLElement): Promise<boolean> {
   return new Promise((resolve) => {
-    let settled = false;
-
-    function finish(result: CaptureResult): void {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeoutTimer);
-      clearInterval(fallbackTimer);
+    const timer = setTimeout(() => {
       window.removeEventListener('message', onMessage);
-      resolve(result);
-    }
+      resolve(false);
+    }, CAPTURE_TIMEOUT_MS);
 
     function onMessage(event: MessageEvent<unknown>): void {
       if (event.source !== window || event.origin !== window.location.origin) return;
       if (!isBridgeMessage(event.data)) return;
-      const data = event.data;
-      if (data.type === 'AUDIO_CAPTURED' && data.count > countBefore) {
-        finish({ captured: true, fallbackUrl: data.url });
-      }
-    }
-
-    async function probePlayingAudio(): Promise<void> {
-      if (settled) return;
-      const playingUrl = findPlayingBlobUrl();
-      if (!playingUrl) return;
-      const probe = await requestAudioData(countBefore, playingUrl);
-      if (probe.ok) {
-        finish({ captured: true, prefetched: probe });
-      }
+      if (event.data.type !== 'AUDIO_CAPTURED' || event.data.count <= countBefore) return;
+      clearTimeout(timer);
+      window.removeEventListener('message', onMessage);
+      resolve(true);
     }
 
     window.addEventListener('message', onMessage);
-
-    // If this voice note was already played earlier in the session, WhatsApp may reuse
-    // its existing blob: URL without calling URL.createObjectURL again.
-    const fallbackTimer = setInterval(() => {
-      void probePlayingAudio();
-    }, 450);
-
-    const timeoutTimer = setTimeout(() => {
-      finish({ captured: false });
-    }, CAPTURE_TIMEOUT_MS);
-
     playBtn.click();
-
-    // Re-check quickly in case click synchronously triggered an existing <audio> element.
-    setTimeout(() => {
-      void probePlayingAudio();
-    }, 250);
-  });
-}
-
-function pausePlayback(messageEl: Element): void {
-  const pauseTarget = messageEl.querySelector(
-    'button[aria-label*="Pause" i], [role="button"][aria-label*="Pause" i], span[data-icon*="audio-pause"], [data-icon*="pause"]'
-  );
-  if (pauseTarget) {
-    const btn = pauseTarget.closest('button, [role="button"]') ?? pauseTarget;
-    if (btn instanceof HTMLElement) {
-      btn.click();
-    }
-  }
-
-  document.querySelectorAll('audio').forEach((audio) => {
-    if (!audio.paused) {
-      audio.pause();
-    }
   });
 }
 
@@ -329,22 +264,19 @@ async function handleTranscribeClick(
 
   try {
     const countBefore = await getCapturedCount();
-    const captureResult = await waitForCapturedAudio(countBefore, playBtn);
-    pausePlayback(messageEl);
+    const started = await waitForPlayback(countBefore, playBtn);
+    postToInject({ source: BRIDGE_SOURCE, type: 'PAUSE_PLAYBACK', afterCount: countBefore });
 
-    if (!captureResult.captured) {
+    if (!started) {
       renderError(
         panel,
-        'Could not capture voice note audio. Try playing it once, or upload the audio file via the extension popup.',
+        'Voice note did not start playing. Try again, or upload the audio file from the extension popup.',
         false
       );
       return;
     }
 
-    const audioData =
-      'prefetched' in captureResult
-        ? captureResult.prefetched
-        : await requestAudioData(countBefore, captureResult.fallbackUrl);
+    const audioData = await requestAudioData(countBefore);
 
     if (!audioData.ok) {
       renderError(panel, audioData.error, false);

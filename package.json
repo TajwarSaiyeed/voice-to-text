@@ -1,6 +1,6 @@
 {
   "name": "voice-to-text",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "Chrome extension that transcribes WhatsApp Web voice notes in any language with your own Gemini API key.",
@@ -14,10 +14,5 @@
     "@types/chrome": "^0.3.8",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "esbuild"
-    ]
   }
 }
