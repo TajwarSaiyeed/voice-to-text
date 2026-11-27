@@ -246,6 +246,13 @@ async function handleTranscribeClick(
   btn: HTMLButtonElement,
   panel: HTMLDivElement
 ): Promise<void> {
+  // After the extension is reloaded or updated, this old content script stays on the
+  // page but loses its connection to the extension until the tab is refreshed.
+  if (!chrome.runtime?.id) {
+    renderError(panel, 'The extension was updated. Refresh this WhatsApp tab to use it.', false);
+    return;
+  }
+
   const messageKey = getMessageKey(messageEl);
   const cached = messageKey ? transcriptCache.get(messageKey) : undefined;
   if (cached !== undefined) {

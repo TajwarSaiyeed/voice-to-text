@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Voice to Text for WhatsApp",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Transcribe WhatsApp Web voice notes and audio files in any language using your own Gemini API key.",
   "permissions": [
     "storage"
