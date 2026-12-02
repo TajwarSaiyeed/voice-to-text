@@ -6,12 +6,12 @@
   <title>Voice to Text for WhatsApp</title>
   <meta
     name="description"
-    content="A Chrome extension that transcribes WhatsApp Web voice notes and audio files in any language using your own Gemini API key."
+    content="A Chrome extension that transcribes WhatsApp Web voice notes and audio files in any language using your own Gemini or OpenRouter API key."
   >
   <meta property="og:title" content="Voice to Text for WhatsApp">
   <meta
     property="og:description"
-    content="Transcribe WhatsApp Web voice notes and audio files in any language directly from your browser using your own Gemini API key."
+    content="Transcribe WhatsApp Web voice notes and audio files in any language directly from your browser using your own Gemini or OpenRouter API key."
   >
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://voice-to-text-lake-five.vercel.app">
@@ -39,7 +39,7 @@
     <section class="hero">
       <h1>Voice to Text for WhatsApp</h1>
       <p class="lead">
-        A Chrome extension that adds a Transcribe button to WhatsApp Web voice notes and turns audio files into text in any language using your own Gemini API key.
+        A Chrome extension that adds a Transcribe button to WhatsApp Web voice notes and turns audio files into text in any language using your own Gemini or OpenRouter API key.
       </p>
       <div class="hero-actions">
         <a
@@ -118,15 +118,15 @@
           </p>
         </li>
         <li>
-          <h3>Sent straight to Gemini</h3>
+          <h3>Sent straight to the AI</h3>
           <p>
-            The extension captures the audio in your browser and sends it to Google's Gemini API with your own API key.
+            The extension captures the audio in your browser and sends it to Google Gemini or OpenRouter with your own API key. If one is busy, it tries the other.
           </p>
         </li>
         <li>
           <h3>Read in any language</h3>
           <p>
-            Gemini detects the spoken language and returns a verbatim transcript in native script, with optional translation or summary.
+            The model detects the spoken language and returns a verbatim transcript in native script, with optional translation or summary.
           </p>
         </li>
       </ol>
@@ -143,8 +143,10 @@
         <li>Click <strong>Load unpacked</strong> and select the unzipped folder.</li>
         <li>
           Open the extension settings, create a key in
-          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>,
-          and paste it in.
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>
+          or a free key on
+          <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">OpenRouter</a>,
+          and paste it in. Add both for automatic fallback.
         </li>
       </ol>
     </section>
@@ -153,10 +155,10 @@
       <h2>Privacy</h2>
       <div class="privacy-box">
         <p>
-          Audio goes from your browser to Google's Gemini API, using your own key. There is no server of ours in between.
+          Audio goes from your browser to Google's Gemini API or to OpenRouter (which forwards it to the model you pick), using your own key. There is no server of ours in between.
         </p>
         <p>
-          Your API key is encrypted locally with AES-GCM using a non-extractable Web Crypto key stored in IndexedDB. It stays in <code>chrome.storage.local</code>, is never synced, and is never exposed to web pages. There is no tracking or analytics.
+          Your API keys are encrypted locally with AES-GCM using a non-extractable Web Crypto key stored in IndexedDB. They stay in <code>chrome.storage.local</code>, are never synced, and are never exposed to web pages. There is no tracking or analytics.
         </p>
       </div>
     </section>
@@ -167,13 +169,19 @@
         <div class="faq-item">
           <dt>How much does it cost?</dt>
           <dd>
-            The extension is free. API usage runs on your own Gemini key. Google AI Studio includes a free tier with rate limits, or you can use pay-as-you-go billing.
+            The extension is free. API usage runs on your own key. Google AI Studio includes a free tier with rate limits. OpenRouter offers a free audio model (<code>nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free</code>) with daily request limits, and paid models if you add credits.
           </dd>
         </div>
         <div class="faq-item">
           <dt>Which languages are supported?</dt>
           <dd>
-            Any language Gemini supports, including Bangla, Arabic, Hindi, Urdu, Spanish, and mixed-language speech. Transcripts stay in native script without romanization, and right-to-left text renders properly.
+            Any language the model supports, including Bangla, Arabic, Hindi, Urdu, Spanish, and mixed-language speech. Transcripts stay in native script without romanization, and right-to-left text renders properly.
+          </dd>
+        </div>
+        <div class="faq-item">
+          <dt>Gemini keeps failing. What can I do?</dt>
+          <dd>
+            Gemini is sometimes overloaded. Add a free OpenRouter key in settings too. When Gemini fails, the extension retries and then switches to OpenRouter automatically. You can also make OpenRouter the primary provider.
           </dd>
         </div>
         <div class="faq-item">
