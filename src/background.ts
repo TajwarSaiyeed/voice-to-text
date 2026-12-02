@@ -98,9 +98,16 @@ function formatApiError(provider: Provider, status: number, apiMsg: string): str
     return apiMsg ? `${name} request error (400): ${apiMsg}` : `Invalid ${name} request (400).`;
   }
   if (status === 402) {
-    return `${name} says this model needs credits. Pick a free model (ending in :free) in settings.`;
+    // OpenRouter refuses audio input, even to :free models, unless the account holds
+    // a minimum credit balance.
+    return provider === 'openrouter'
+      ? `OpenRouter needs credits on your account for audio, even with free models. Add credits at openrouter.ai/settings/credits.${apiMsg ? ` (${apiMsg})` : ''}`
+      : apiMsg || `${name} says this request needs billing or credits.`;
   }
   if (status === 404) {
+    if (apiMsg.toLowerCase().includes('audio')) {
+      return `This ${name} model does not accept audio. Pick a model with audio input in extension settings.`;
+    }
     return `${name} model not found. Check the model name in extension settings.`;
   }
   if (status === 429) {

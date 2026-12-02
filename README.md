@@ -1,6 +1,6 @@
 # Voice to Text for WhatsApp
 
-A Chrome Manifest V3 extension that adds a **Transcribe** button to voice notes on WhatsApp Web and lets you transcribe any audio file from the toolbar popup using your own Google Gemini or OpenRouter API key. OpenRouter's free audio model is a good fallback when Gemini is overloaded.
+A Chrome Manifest V3 extension that adds a **Transcribe** button to voice notes on WhatsApp Web and lets you transcribe any audio file from the toolbar popup using your own Google Gemini or OpenRouter API key. OpenRouter's free audio model is a good fallback when Gemini is overloaded (OpenRouter requires a small credit balance for audio).
 
 ## Install
 
@@ -33,13 +33,14 @@ pnpm typecheck
 2. Sign in with a Google account and create an API key.
 3. Open **Voice to Text** settings, paste the key, click **Test key** to verify it, and click **Save**.
 
-## Get an OpenRouter API key (free)
+## Get an OpenRouter API key
 
-1. Sign up at [OpenRouter](https://openrouter.ai) and create a key on the [Keys page](https://openrouter.ai/settings/keys). No credits are needed for `:free` models.
-2. Paste it into the **OpenRouter API key** field in settings, click **Test key**, and click **Save**.
-3. Optionally set **Primary provider** to **OpenRouter**.
+1. Sign up at [OpenRouter](https://openrouter.ai) and create a key on the [Keys page](https://openrouter.ai/settings/keys).
+2. Add at least $0.50 of [credits](https://openrouter.ai/settings/credits). OpenRouter rejects every audio request, even to `:free` models, when the balance is below that (HTTP 402). Free models do not use up the credit.
+3. Paste it into the **OpenRouter API key** field in settings, click **Test key**, and click **Save**.
+4. Optionally set **Primary provider** to **OpenRouter**.
 
-Free OpenRouter models have per-minute and per-day request limits. The default free model is `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`, currently the only free OpenRouter model that accepts audio. Any OpenRouter model with audio input works (for example `google/gemini-3.5-flash-lite`, which needs credits).
+Free OpenRouter models have per-minute and per-day request limits. The default free model is `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`, currently the only free OpenRouter model that accepts audio. Any OpenRouter model with audio input works (for example `google/gemini-3.5-flash-lite`, which is paid). Models without audio input, such as the Gemma family, fail with "No endpoints found that support input audio".
 
 ## Settings
 
