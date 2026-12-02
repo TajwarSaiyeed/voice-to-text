@@ -1,6 +1,6 @@
 import { bytesToBase64 } from './base64';
 import { getElement } from './dom';
-import { STORAGE_KEYS, isStoredApiKey, transcribeInBackground } from './messages';
+import { hasAnyStoredApiKey, transcribeInBackground } from './messages';
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
@@ -104,10 +104,7 @@ function handleFileSelection(file: File | null): void {
 }
 
 async function checkApiKeyPresence(): Promise<void> {
-  const stored = await chrome.storage.local.get<Record<string, unknown>>(
-    STORAGE_KEYS.encryptedApiKey
-  );
-  missingKeyBanner.hidden = isStoredApiKey(stored[STORAGE_KEYS.encryptedApiKey]);
+  missingKeyBanner.hidden = await hasAnyStoredApiKey();
 }
 
 settingsBtn.addEventListener('click', openSettings);

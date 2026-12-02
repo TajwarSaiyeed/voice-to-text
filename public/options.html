@@ -11,14 +11,28 @@
     <header class="header">
       <h1>Voice to Text Settings</h1>
       <p class="subtitle">
-        Configure your Gemini API key and transcription preferences. All settings stay in this browser.
+        Configure your Gemini or OpenRouter API key and transcription preferences. All settings stay in this browser.
       </p>
     </header>
 
     <form id="settings-form" class="card" novalidate>
       <section class="field-group">
+        <label for="provider">Primary provider</label>
+        <select id="provider">
+          <option value="gemini">Google Gemini</option>
+          <option value="openrouter">OpenRouter</option>
+        </select>
+        <p class="help-text">
+          If the primary provider fails and the other one has a key saved, the extension tries the other one automatically.
+          Keys are encrypted locally with AES-GCM before saving to browser storage. Never synced.
+        </p>
+      </section>
+
+      <hr class="divider">
+
+      <section class="field-group">
         <div class="label-row">
-          <label for="api-key">Gemini API key</label>
+          <label for="gemini-api-key">Gemini API key</label>
           <a
             href="https://aistudio.google.com/apikey"
             target="_blank"
@@ -29,34 +43,29 @@
           </a>
         </div>
 
-        <p id="saved-key-status" class="saved-key" hidden></p>
+        <p id="gemini-saved-key-status" class="saved-key" hidden></p>
 
         <div class="input-row">
           <input
-            id="api-key"
+            id="gemini-api-key"
             type="password"
             autocomplete="off"
             spellcheck="false"
             placeholder="Paste your Gemini API key"
           >
-          <button type="button" id="toggle-visibility" class="secondary-btn">Show</button>
+          <button type="button" id="gemini-toggle-visibility" class="secondary-btn">Show</button>
         </div>
 
         <div class="key-actions">
-          <button type="button" id="test-key-btn" class="secondary-btn">Test key</button>
-          <button type="button" id="remove-key-btn" class="danger-btn" disabled>Remove key</button>
+          <button type="button" id="gemini-test-key-btn" class="secondary-btn">Test key</button>
+          <button type="button" id="gemini-remove-key-btn" class="danger-btn" disabled>Remove key</button>
         </div>
-        <p class="help-text">
-          Encrypted locally with AES-GCM before saving to browser storage. Never synced.
-        </p>
       </section>
 
-      <hr class="divider">
-
       <section class="field-group">
-        <label for="model">Gemini model</label>
+        <label for="gemini-model">Gemini model</label>
         <input
-          id="model"
+          id="gemini-model"
           type="text"
           spellcheck="false"
           placeholder="gemini-flash-lite-latest"
@@ -65,6 +74,55 @@
           Default: <code>gemini-flash-lite-latest</code> (fast, good for voice notes). Use <code>gemini-flash-latest</code> for harder audio.
         </p>
       </section>
+
+      <hr class="divider">
+
+      <section class="field-group">
+        <div class="label-row">
+          <label for="openrouter-api-key">OpenRouter API key</label>
+          <a
+            href="https://openrouter.ai/settings/keys"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="ext-link"
+          >
+            Get a free key from OpenRouter
+          </a>
+        </div>
+
+        <p id="openrouter-saved-key-status" class="saved-key" hidden></p>
+
+        <div class="input-row">
+          <input
+            id="openrouter-api-key"
+            type="password"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Paste your OpenRouter API key"
+          >
+          <button type="button" id="openrouter-toggle-visibility" class="secondary-btn">Show</button>
+        </div>
+
+        <div class="key-actions">
+          <button type="button" id="openrouter-test-key-btn" class="secondary-btn">Test key</button>
+          <button type="button" id="openrouter-remove-key-btn" class="danger-btn" disabled>Remove key</button>
+        </div>
+      </section>
+
+      <section class="field-group">
+        <label for="openrouter-model">OpenRouter model</label>
+        <input
+          id="openrouter-model"
+          type="text"
+          spellcheck="false"
+          placeholder="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+        >
+        <p class="help-text">
+          Default: <code>nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free</code> (free). Any OpenRouter model with audio input works, for example <code>google/gemini-3.5-flash-lite</code> (paid, needs credits). Free models have daily request limits.
+        </p>
+      </section>
+
+      <hr class="divider">
 
       <section class="field-group">
         <label for="translate-to">Also translate to (optional)</label>

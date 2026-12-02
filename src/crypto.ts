@@ -1,5 +1,5 @@
-import { bytesToBase64 } from './base64';
-import { STORAGE_KEYS, isStoredApiKey, type StoredApiKey } from './messages';
+import { base64ToBytes, bytesToBase64 } from './base64';
+import { KEY_STORAGE, isStoredApiKey, type Provider, type StoredApiKey } from './messages';
 
 const DB_NAME = 'vtt';
 const STORE_NAME = 'keys';
@@ -70,20 +70,11 @@ async function getOrCreateMasterKey(): Promise<CryptoKey> {
   return storeKeyIfAbsent(db, generated);
 }
 
-function base64ToBytes(base64: string) {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
-
 /**
- * Encrypts the Gemini API key with AES-GCM and stores { iv, ciphertext }
+ * Encrypts a provider's API key with AES-GCM and stores { iv, ciphertext }
  * in chrome.storage.local (never chrome.storage.sync).
  */
-export async function saveEncryptedApiKey(apiKey: string): Promise<string> {
+export async function saveEncryptedApiKey(provider: Provider, apiKey: string): Promise<string> {
   const trimmed = apiKey.trim();
   if (!trimmed) {
     throw new Error('API key cannot be empty.');
@@ -104,23 +95,23 @@ export async function saveEncryptedApiKey(apiKey: string): Promise<string> {
   };
   const apiKeyLast4 = trimmed.length >= 4 ? trimmed.slice(-4) : '';
 
+  const keys = KEY_STORAGE[provider];
   await chrome.storage.local.set({
-    [STORAGE_KEYS.encryptedApiKey]: encryptedApiKey,
-    [STORAGE_KEYS.apiKeyLast4]: apiKeyLast4,
+    [keys.encrypted]: encryptedApiKey,
+    [keys.last4]: apiKeyLast4,
   });
 
   return apiKeyLast4;
 }
 
 /**
- * Decrypts and returns the stored Gemini API key, or null if none is saved.
+ * Decrypts and returns a provider's stored API key, or null if none is saved.
  * Should only be called from the background service worker right before an API request.
  */
-export async function getDecryptedApiKey(): Promise<string | null> {
-  const stored = await chrome.storage.local.get<Record<string, unknown>>(
-    STORAGE_KEYS.encryptedApiKey
-  );
-  const entry = stored[STORAGE_KEYS.encryptedApiKey];
+export async function getDecryptedApiKey(provider: Provider): Promise<string | null> {
+  const storageKey = KEY_STORAGE[provider].encrypted;
+  const stored = await chrome.storage.local.get<Record<string, unknown>>(storageKey);
+  const entry = stored[storageKey];
   if (!isStoredApiKey(entry)) {
     return null;
   }
@@ -144,6 +135,7 @@ export async function getDecryptedApiKey(): Promise<string | null> {
   return new TextDecoder().decode(plainBuffer);
 }
 
-export async function removeEncryptedApiKey(): Promise<void> {
-  await chrome.storage.local.remove([STORAGE_KEYS.encryptedApiKey, STORAGE_KEYS.apiKeyLast4]);
+export async function removeEncryptedApiKey(provider: Provider): Promise<void> {
+  const keys = KEY_STORAGE[provider];
+  await chrome.storage.local.remove([keys.encrypted, keys.last4]);
 }

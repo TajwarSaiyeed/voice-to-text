@@ -1,10 +1,13 @@
 import { getDecryptedApiKey } from './crypto';
 import {
+  PROVIDER_LABELS,
+  PROVIDERS,
   TRANSCRIBE_PORT,
   getSettings,
   isRecord,
   isRuntimeMessage,
   isTranscribeRequest,
+  type Provider,
   type TranscribePortMessage,
   type Settings,
   type SimpleResponse,
@@ -12,6 +15,7 @@ import {
 } from './messages';
 
 const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
+const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 
 function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -51,6 +55,24 @@ function normalizeMimeType(mimeType: string): string {
   return base || 'audio/ogg';
 }
 
+const OPENROUTER_FORMATS: Record<string, string> = {
+  'audio/wav': 'wav',
+  'audio/x-wav': 'wav',
+  'audio/wave': 'wav',
+  'audio/mpeg': 'mp3',
+  'audio/mp3': 'mp3',
+  'audio/ogg': 'ogg',
+  'audio/mp4': 'm4a',
+  'audio/x-m4a': 'm4a',
+  'audio/aac': 'aac',
+  'audio/flac': 'flac',
+  'audio/webm': 'webm',
+};
+
+function openRouterFormat(mimeType: string): string {
+  return OPENROUTER_FORMATS[normalizeMimeType(mimeType)] ?? 'ogg';
+}
+
 async function parseErrorMessage(response: Response): Promise<string> {
   try {
     const json: unknown = await response.json();
@@ -63,39 +85,43 @@ async function parseErrorMessage(response: Response): Promise<string> {
   }
 }
 
-function formatApiError(status: number, apiMsg: string): string {
-  if (status === 400 || status === 403) {
+function formatApiError(provider: Provider, status: number, apiMsg: string): string {
+  const name = PROVIDER_LABELS[provider];
+  if (status === 401 || status === 403) {
+    return `Invalid or unauthorized ${name} API key. Check your key in extension settings.`;
+  }
+  if (status === 400) {
     const lower = apiMsg.toLowerCase();
-    if (
-      status === 403 ||
-      lower.includes('api key') ||
-      lower.includes('permission') ||
-      lower.includes('unregistered')
-    ) {
-      return 'Invalid or unauthorized Gemini API key. Check your key in extension settings.';
+    if (lower.includes('api key') || lower.includes('permission') || lower.includes('unregistered')) {
+      return `Invalid or unauthorized ${name} API key. Check your key in extension settings.`;
     }
-    return apiMsg ? `Request error (${status}): ${apiMsg}` : `Invalid request (${status}).`;
+    return apiMsg ? `${name} request error (400): ${apiMsg}` : `Invalid ${name} request (400).`;
+  }
+  if (status === 402) {
+    return `${name} says this model needs credits. Pick a free model (ending in :free) in settings.`;
   }
   if (status === 404) {
-    return 'Gemini model not found. Check the model name in extension settings.';
+    return `${name} model not found. Check the model name in extension settings.`;
   }
   if (status === 429) {
-    return 'Gemini API quota or rate limit exceeded. Wait a moment or check your quota in Google AI Studio.';
+    return provider === 'openrouter'
+      ? 'OpenRouter rate limit reached. Free models allow a limited number of requests per minute and per day.'
+      : 'Gemini API quota or rate limit exceeded. Wait a moment or check your quota in Google AI Studio.';
   }
-  if (status === 503) {
-    return 'Gemini is overloaded right now. Try again in a minute, or pick another model in settings.';
+  if (status === 502 || status === 503) {
+    return `${name} is overloaded right now. Try again in a minute, or pick another model in settings.`;
   }
-  return apiMsg ? `Gemini API error (${status}): ${apiMsg}` : `Gemini API error (${status}).`;
+  return apiMsg ? `${name} API error (${status}): ${apiMsg}` : `${name} API error (${status}).`;
 }
 
-const LITE_MODEL = 'gemini-flash-lite-latest';
-const FULL_MODEL = 'gemini-flash-latest';
+const GEMINI_LITE_MODEL = 'gemini-flash-lite-latest';
+const GEMINI_FULL_MODEL = 'gemini-flash-latest';
 const RETRY_DELAYS_MS = [1000, 3000];
 
-// 503 means the model is overloaded on Google's side and 429 can be a per-model free
-// tier limit, so retry briefly and then try another model before giving up.
+// 503 means the model is overloaded and 429 can be a per-model free tier limit,
+// so retry briefly before giving up.
 function isTransient(status: number): boolean {
-  return status === 429 || status === 500 || status === 503;
+  return status === 429 || status === 500 || status === 502 || status === 503;
 }
 
 function delay(ms: number): Promise<void> {
@@ -106,7 +132,28 @@ const REQUEST_TIMEOUT_MS = 60_000;
 
 type Report = (status: string) => void;
 
-function generate(apiKey: string, model: string, body: string): Promise<Response> {
+interface Audio {
+  audioBase64: string;
+  mimeType: string;
+}
+
+async function postWithRetry(
+  send: () => Promise<Response>,
+  model: string,
+  report: Report
+): Promise<Response> {
+  report(`Sending to ${model}...`);
+  let response = await send();
+  for (const [i, ms] of RETRY_DELAYS_MS.entries()) {
+    if (!isTransient(response.status)) return response;
+    report(`${model} is busy, retrying (${i + 1}/${RETRY_DELAYS_MS.length})...`);
+    await delay(ms);
+    response = await send();
+  }
+  return response;
+}
+
+function geminiRequest(apiKey: string, model: string, body: string): Promise<Response> {
   return fetch(`${GEMINI_BASE_URL}/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
@@ -115,99 +162,75 @@ function generate(apiKey: string, model: string, body: string): Promise<Response
   });
 }
 
-async function generateWithFallback(
-  apiKey: string,
-  model: string,
-  body: string,
-  report: Report
-): Promise<Response> {
-  report(`Sending to ${model}...`);
-  let response = await generate(apiKey, model, body);
-  for (const [i, ms] of RETRY_DELAYS_MS.entries()) {
-    if (!isTransient(response.status)) return response;
-    report(`${model} is busy, retrying (${i + 1}/${RETRY_DELAYS_MS.length})...`);
-    await delay(ms);
-    response = await generate(apiKey, model, body);
-  }
-  if (isTransient(response.status)) {
-    const fallback = model === LITE_MODEL ? FULL_MODEL : LITE_MODEL;
-    report(`${model} is busy, trying ${fallback}...`);
-    return generate(apiKey, fallback, body);
-  }
-  return response;
+function openRouterHeaders(apiKey: string): Record<string, string> {
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${apiKey}`,
+    'X-Title': 'Voice to Text for WhatsApp',
+  };
 }
 
-async function transcribeAudio(
-  { audioBase64, mimeType }: { audioBase64: string; mimeType: string },
-  report: Report
-): Promise<TranscribeResponse> {
-  if (!audioBase64) {
-    return { ok: false, error: 'No audio data received.' };
-  }
-
-  let apiKey: string | null;
-  try {
-    apiKey = await getDecryptedApiKey();
-  } catch (err: unknown) {
-    console.error('Failed to decrypt API key:', err);
-    return {
-      ok: false,
-      error: errorMessage(err, 'Could not decrypt saved API key.'),
-      code: 'MISSING_KEY',
-    };
-  }
-
-  if (!apiKey) {
-    return {
-      ok: false,
-      error: 'No Gemini API key saved. Open extension settings to add your key.',
-      code: 'MISSING_KEY',
-    };
-  }
-
-  const settings = await getSettings();
-
-  const body = JSON.stringify({
-    systemInstruction: { parts: [{ text: buildSystemInstruction(settings) }] },
-    contents: [
-      {
-        parts: [
-          { inline_data: { mime_type: normalizeMimeType(mimeType), data: audioBase64 } },
-          { text: 'Transcribe this audio.' },
-        ],
-      },
-    ],
-  });
-
+async function requestWithErrors(
+  provider: Provider,
+  run: () => Promise<Response>
+): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
+  const name = PROVIDER_LABELS[provider];
   let response: Response;
   try {
-    response = await generateWithFallback(apiKey, settings.model, body, report);
+    response = await run();
   } catch (err: unknown) {
     if (err instanceof DOMException && err.name === 'TimeoutError') {
-      return { ok: false, error: 'Gemini did not answer within 60 seconds. Try again.' };
+      return { ok: false, error: `${name} did not answer within 60 seconds. Try again.` };
     }
-    console.error('Network error calling Gemini:', err);
-    return {
-      ok: false,
-      error: 'Network error contacting Gemini API. Check your internet connection.',
-    };
+    console.error(`Network error calling ${name}:`, err);
+    return { ok: false, error: `Network error contacting ${name}. Check your internet connection.` };
   }
 
   if (!response.ok) {
     const apiMsg = await parseErrorMessage(response);
-    return { ok: false, error: formatApiError(response.status, apiMsg) };
+    return { ok: false, error: formatApiError(provider, response.status, apiMsg) };
   }
 
   let data: unknown;
   try {
     data = await response.json();
   } catch {
-    return { ok: false, error: 'Received an invalid response from Gemini API.' };
+    data = null;
   }
-
   if (!isRecord(data)) {
-    return { ok: false, error: 'Received an invalid response from Gemini API.' };
+    return { ok: false, error: `Received an invalid response from ${name}.` };
   }
+  return { ok: true, data };
+}
+
+async function transcribeWithGemini(
+  apiKey: string,
+  settings: Settings,
+  audio: Audio,
+  report: Report
+): Promise<TranscribeResponse> {
+  const body = JSON.stringify({
+    systemInstruction: { parts: [{ text: buildSystemInstruction(settings) }] },
+    contents: [
+      {
+        parts: [
+          { inline_data: { mime_type: normalizeMimeType(audio.mimeType), data: audio.audioBase64 } },
+          { text: 'Transcribe this audio.' },
+        ],
+      },
+    ],
+  });
+
+  const result = await requestWithErrors('gemini', async () => {
+    const model = settings.model;
+    const response = await postWithRetry(() => geminiRequest(apiKey, model, body), model, report);
+    if (!isTransient(response.status)) return response;
+    const fallback = model === GEMINI_LITE_MODEL ? GEMINI_FULL_MODEL : GEMINI_LITE_MODEL;
+    report(`${model} is busy, trying ${fallback}...`);
+    return geminiRequest(apiKey, fallback, body);
+  });
+  if (!result.ok) return result;
+  const { data } = result;
 
   const blockReason =
     isRecord(data.promptFeedback) && typeof data.promptFeedback.blockReason === 'string'
@@ -247,11 +270,130 @@ async function transcribeAudio(
   return { ok: true, text };
 }
 
-async function testApiKey(providedKey?: string): Promise<SimpleResponse> {
+async function transcribeWithOpenRouter(
+  apiKey: string,
+  settings: Settings,
+  audio: Audio,
+  report: Report
+): Promise<TranscribeResponse> {
+  const model = settings.openRouterModel;
+  const body = JSON.stringify({
+    model,
+    messages: [
+      { role: 'system', content: buildSystemInstruction(settings) },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Transcribe this audio.' },
+          {
+            type: 'input_audio',
+            input_audio: { data: audio.audioBase64, format: openRouterFormat(audio.mimeType) },
+          },
+        ],
+      },
+    ],
+    // Reasoning models such as the free Nemotron Omni would otherwise return their
+    // thinking alongside the transcript.
+    reasoning: { exclude: true },
+  });
+
+  const result = await requestWithErrors('openrouter', () =>
+    postWithRetry(
+      () =>
+        fetch(`${OPENROUTER_BASE_URL}/chat/completions`, {
+          method: 'POST',
+          headers: openRouterHeaders(apiKey),
+          body,
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        }),
+      model,
+      report
+    )
+  );
+  if (!result.ok) return result;
+  const { data } = result;
+
+  if (isRecord(data.error) && typeof data.error.message === 'string') {
+    return { ok: false, error: `OpenRouter error: ${data.error.message}` };
+  }
+
+  const choices = Array.isArray(data.choices) ? data.choices : [];
+  const choice = choices[0];
+  if (!isRecord(choice)) {
+    return { ok: false, error: 'OpenRouter returned an empty response.' };
+  }
+
+  const content = isRecord(choice.message) ? choice.message.content : undefined;
+  const text = (
+    typeof content === 'string'
+      ? content
+      : Array.isArray(content)
+        ? content
+            .map((part) => (isRecord(part) && typeof part.text === 'string' ? part.text : ''))
+            .join('')
+        : ''
+  ).trim();
+
+  if (!text) {
+    const finishReason = typeof choice.finish_reason === 'string' ? choice.finish_reason : '';
+    if (finishReason && finishReason !== 'stop') {
+      return { ok: false, error: `Transcription stopped without output (${finishReason}).` };
+    }
+    return { ok: false, error: 'OpenRouter returned an empty transcript.' };
+  }
+
+  return { ok: true, text };
+}
+
+async function loadApiKey(provider: Provider): Promise<{ key: string | null; error?: string }> {
+  try {
+    return { key: await getDecryptedApiKey(provider) };
+  } catch (err: unknown) {
+    console.error(`Failed to decrypt ${provider} API key:`, err);
+    return { key: null, error: errorMessage(err, 'Could not decrypt saved API key.') };
+  }
+}
+
+// Try the chosen provider first and, if it fails and the other one has a key saved,
+// try that one before giving up.
+async function transcribeAudio(audio: Audio, report: Report): Promise<TranscribeResponse> {
+  if (!audio.audioBase64) {
+    return { ok: false, error: 'No audio data received.' };
+  }
+
+  const settings = await getSettings();
+  const order = [settings.provider, ...PROVIDERS.filter((p) => p !== settings.provider)];
+  const errors: string[] = [];
+
+  for (const provider of order) {
+    const { key, error } = await loadApiKey(provider);
+    if (error) errors.push(error);
+    if (!key) continue;
+
+    if (errors.length > 0) report(`Trying ${PROVIDER_LABELS[provider]}...`);
+    const result =
+      provider === 'gemini'
+        ? await transcribeWithGemini(key, settings, audio, report)
+        : await transcribeWithOpenRouter(key, settings, audio, report);
+    if (result.ok) return result;
+    errors.push(result.error);
+  }
+
+  if (errors.length === 0) {
+    return {
+      ok: false,
+      error: 'No API key saved. Open extension settings to add a Gemini or OpenRouter key.',
+      code: 'MISSING_KEY',
+    };
+  }
+  return { ok: false, error: errors.join('\n') };
+}
+
+async function testApiKey(provider: Provider, providedKey?: string): Promise<SimpleResponse> {
   let apiKey = providedKey?.trim() ?? '';
   if (!apiKey) {
     try {
-      apiKey = (await getDecryptedApiKey()) ?? '';
+      apiKey = (await getDecryptedApiKey(provider)) ?? '';
     } catch (err: unknown) {
       return { ok: false, error: errorMessage(err, 'Could not decrypt saved API key.') };
     }
@@ -261,22 +403,21 @@ async function testApiKey(providedKey?: string): Promise<SimpleResponse> {
     return { ok: false, error: 'Enter an API key or save one first.' };
   }
 
+  const name = PROVIDER_LABELS[provider];
   let response: Response;
   try {
-    response = await fetch(`${GEMINI_BASE_URL}/models`, {
-      method: 'GET',
-      headers: {
-        'x-goog-api-key': apiKey,
-      },
-    });
+    response =
+      provider === 'gemini'
+        ? await fetch(`${GEMINI_BASE_URL}/models`, { headers: { 'x-goog-api-key': apiKey } })
+        : await fetch(`${OPENROUTER_BASE_URL}/key`, { headers: openRouterHeaders(apiKey) });
   } catch (err: unknown) {
-    console.error('Network error testing Gemini API key:', err);
-    return { ok: false, error: 'Network error contacting Gemini API.' };
+    console.error(`Network error testing ${name} API key:`, err);
+    return { ok: false, error: `Network error contacting ${name}.` };
   }
 
   if (!response.ok) {
     const apiMsg = await parseErrorMessage(response);
-    return { ok: false, error: formatApiError(response.status, apiMsg) };
+    return { ok: false, error: formatApiError(provider, response.status, apiMsg) };
   }
 
   return { ok: true };
@@ -291,7 +432,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
     try {
       switch (message.type) {
         case 'TEST_API_KEY':
-          sendResponse(await testApiKey(message.apiKey));
+          sendResponse(await testApiKey(message.provider, message.apiKey));
           break;
         case 'OPEN_OPTIONS':
           await chrome.runtime.openOptionsPage();

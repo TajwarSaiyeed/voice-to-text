@@ -1,10 +1,39 @@
+import { convertToWav, isWavOrMp3 } from './audio';
+
+export type Provider = 'gemini' | 'openrouter';
+
+export const PROVIDERS: readonly Provider[] = ['gemini', 'openrouter'];
+
+export const PROVIDER_LABELS: Record<Provider, string> = {
+  gemini: 'Gemini',
+  openrouter: 'OpenRouter',
+};
+
+export function isProvider(value: unknown): value is Provider {
+  return value === 'gemini' || value === 'openrouter';
+}
+
 export const STORAGE_KEYS = {
   encryptedApiKey: 'encryptedApiKey',
   apiKeyLast4: 'apiKeyLast4',
+  openRouterEncryptedApiKey: 'openRouterEncryptedApiKey',
+  openRouterApiKeyLast4: 'openRouterApiKeyLast4',
+  provider: 'provider',
   model: 'model',
+  openRouterModel: 'openRouterModel',
   translateTo: 'translateTo',
   mode: 'mode',
 } as const;
+
+// The Gemini key keeps its original storage keys so keys saved before OpenRouter
+// support was added still work.
+export const KEY_STORAGE: Record<Provider, { encrypted: string; last4: string }> = {
+  gemini: { encrypted: STORAGE_KEYS.encryptedApiKey, last4: STORAGE_KEYS.apiKeyLast4 },
+  openrouter: {
+    encrypted: STORAGE_KEYS.openRouterEncryptedApiKey,
+    last4: STORAGE_KEYS.openRouterApiKeyLast4,
+  },
+};
 
 export interface StoredApiKey {
   iv: string;
@@ -12,13 +41,17 @@ export interface StoredApiKey {
 }
 
 export interface Settings {
+  provider: Provider;
   model: string;
+  openRouterModel: string;
   translateTo: string;
   mode: 'transcript' | 'summary';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  provider: 'gemini',
   model: 'gemini-flash-lite-latest',
+  openRouterModel: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
   translateTo: '',
   mode: 'transcript',
 };
@@ -37,15 +70,29 @@ export function isStoredApiKey(value: unknown): value is StoredApiKey {
   );
 }
 
+export async function hasAnyStoredApiKey(): Promise<boolean> {
+  const stored = await chrome.storage.local.get<Record<string, unknown>>(
+    PROVIDERS.map((p) => KEY_STORAGE[p].encrypted)
+  );
+  return PROVIDERS.some((p) => isStoredApiKey(stored[KEY_STORAGE[p].encrypted]));
+}
+
 export async function getSettings(): Promise<Settings> {
   const stored: Record<string, unknown> = await chrome.storage.local.get({ ...DEFAULT_SETTINGS });
+  const rawProvider = stored[STORAGE_KEYS.provider];
   const rawModel = stored[STORAGE_KEYS.model];
+  const rawOpenRouterModel = stored[STORAGE_KEYS.openRouterModel];
   const rawTranslateTo = stored[STORAGE_KEYS.translateTo];
   const rawMode = stored[STORAGE_KEYS.mode];
 
   return {
+    provider: isProvider(rawProvider) ? rawProvider : DEFAULT_SETTINGS.provider,
     model:
       typeof rawModel === 'string' && rawModel.trim() ? rawModel.trim() : DEFAULT_SETTINGS.model,
+    openRouterModel:
+      typeof rawOpenRouterModel === 'string' && rawOpenRouterModel.trim()
+        ? rawOpenRouterModel.trim()
+        : DEFAULT_SETTINGS.openRouterModel,
     translateTo:
       typeof rawTranslateTo === 'string' ? rawTranslateTo : DEFAULT_SETTINGS.translateTo,
     mode: rawMode === 'summary' ? 'summary' : 'transcript',
@@ -59,7 +106,7 @@ export type TranscribeResponse =
 export type SimpleResponse = { ok: true } | { ok: false; error: string };
 
 export type RuntimeMessage =
-  | { type: 'TEST_API_KEY'; apiKey?: string }
+  | { type: 'TEST_API_KEY'; provider: Provider; apiKey?: string }
   | { type: 'OPEN_OPTIONS' };
 
 export interface RuntimeResponseMap {
@@ -73,7 +120,10 @@ export function isRuntimeMessage(data: unknown): data is RuntimeMessage {
   if (!isRecord(data) || typeof data.type !== 'string') return false;
   switch (data.type) {
     case 'TEST_API_KEY':
-      return data.apiKey === undefined || typeof data.apiKey === 'string';
+      return (
+        isProvider(data.provider) &&
+        (data.apiKey === undefined || typeof data.apiKey === 'string')
+      );
     case 'OPEN_OPTIONS':
       return true;
     default:
@@ -107,13 +157,29 @@ export function isTranscribeRequest(data: unknown): data is TranscribeRequest {
   );
 }
 
-// A one-shot sendMessage lets Chrome stop the MV3 service worker while Gemini is still
+// OpenRouter models reliably accept only WAV and MP3, and the service worker has no
+// audio decoder, so convert here when an OpenRouter key is saved. Gemini takes WAV too.
+async function prepareAudio(
+  audioBase64: string,
+  mimeType: string
+): Promise<{ audioBase64: string; mimeType: string }> {
+  if (isWavOrMp3(mimeType)) return { audioBase64, mimeType };
+  const stored = await chrome.storage.local.get<Record<string, unknown>>(
+    KEY_STORAGE.openrouter.encrypted
+  );
+  if (!isStoredApiKey(stored[KEY_STORAGE.openrouter.encrypted])) return { audioBase64, mimeType };
+  const wav = await convertToWav(audioBase64);
+  return wav ? { audioBase64: wav, mimeType: 'audio/wav' } : { audioBase64, mimeType };
+}
+
+// A one-shot sendMessage lets Chrome stop the MV3 service worker while the model is still
 // answering. An open port with periodic pings keeps it alive and carries progress updates.
-export function transcribeInBackground(
+export async function transcribeInBackground(
   audioBase64: string,
   mimeType: string,
   onProgress: (status: string) => void
 ): Promise<TranscribeResponse> {
+  const audio = await prepareAudio(audioBase64, mimeType);
   return new Promise((resolve) => {
     const port = chrome.runtime.connect({ name: TRANSCRIBE_PORT });
     const ping = setInterval(() => port.postMessage({ type: 'PING' }), KEEPALIVE_MS);
@@ -133,7 +199,7 @@ export function transcribeInBackground(
       resolve({ ok: false, error: 'The extension stopped while transcribing. Try again.' });
     });
 
-    const request: TranscribeRequest = { type: 'TRANSCRIBE', audioBase64, mimeType };
+    const request: TranscribeRequest = { type: 'TRANSCRIBE', ...audio };
     port.postMessage(request);
   });
 }
